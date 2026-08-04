@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>simple-time-picker-card — dev harness</title>
+    <style>
+      /* A small subset of the Home Assistant theme variables the card reads,
+         so the dev harness looks like a real dashboard. */
+      :root {
+        color-scheme: light;
+        --primary-color: #03a9f4;
+        --primary-text-color: #212121;
+        --secondary-text-color: #727272;
+        --text-primary-color: #ffffff;
+        --disabled-text-color: #bdbdbd;
+        --error-color: #db4437;
+        --divider-color: rgba(0, 0, 0, 0.12);
+        --card-background-color: #ffffff;
+        --ha-card-border-radius: 12px;
+        --primary-background-color: #fafafa;
+        --code-font-family: ui-monospace, monospace;
+      }
+
+      body.dark {
+        color-scheme: dark;
+        --primary-color: #58a6ff;
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --disabled-text-color: #6f6f6f;
+        --card-background-color: #1c1c1c;
+        --primary-background-color: #111111;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--primary-background-color);
+        color: var(--primary-text-color);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+
+      .layout {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+      }
+
+      .column {
+        flex: 0 0 340px;
+        max-width: 340px;
+      }
+
+      h1 {
+        font-size: 1.1rem;
+        font-weight: 600;
+        margin: 0 0 16px;
+      }
+
+      h2 {
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--secondary-text-color);
+        margin: 0 0 8px;
+      }
+
+      #log {
+        font-family: var(--code-font-family);
+        font-size: 12px;
+        line-height: 1.6;
+        background: var(--card-background-color);
+        border: 1px solid var(--divider-color);
+        border-radius: 8px;
+        padding: 12px;
+        height: 320px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+      }
+
+      #log:empty::before {
+        content: 'No service calls yet — drag the dial.';
+        color: var(--secondary-text-color);
+      }
+
+      button.control {
+        font: inherit;
+        font-size: 0.85rem;
+        padding: 6px 12px;
+        margin: 0 8px 8px 0;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color);
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+        cursor: pointer;
+      }
+
+      .cards > * {
+        display: block;
+        margin-bottom: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>simple-time-picker-card — dev harness</h1>
+
+    <div>
+      <button class="control" id="toggle-dark">Toggle dark mode</button>
+      <button class="control" id="external-change">
+        Change helper externally (→ 06:15)
+      </button>
+      <button class="control" id="go-unavailable">Toggle unavailable</button>
+      <button class="control" id="fail-writes">Toggle write failures</button>
+      <button class="control" id="clear-log">Clear log</button>
+    </div>
+
+    <div class="layout">
+      <div class="column cards" id="cards"></div>
+      <div class="column">
+        <h2>hass.callService</h2>
+        <div id="log"></div>
+      </div>
+    </div>
+
+    <script type="module">
+      import '../dist/simple-time-picker-card.js';
+
+      const logEl = document.getElementById('log');
+      const log = (message) => {
+        const stamp = new Date().toLocaleTimeString();
+        logEl.textContent += `[${stamp}] ${message}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+      };
+
+      /**
+       * Minimal stand-in for HA's <ha-card>. The real one is provided by the
+       * frontend; this only needs the header slot and card chrome.
+       */
+      class HaCard extends HTMLElement {
+        static get observedAttributes() {
+          return ['header'];
+        }
+        set header(value) {
+          this._header = value;
+          this.render();
+        }
+        get header() {
+          return this._header;
+        }
+        connectedCallback() {
+          this.render();
+        }
+        attributeChangedCallback() {
+          this.render();
+        }
+        render() {
+          if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+          const header = this._header ?? this.getAttribute('header') ?? '';
+          if (!this._built) {
+            this.shadowRoot.innerHTML = `
+              <style>
+                :host {
+                  display: block;
+                  background: var(--card-background-color, #fff);
+                  border-radius: var(--ha-card-border-radius, 12px);
+                  box-shadow: 0 2px 6px rgba(0,0,0,.16);
+                  color: var(--primary-text-color, #212121);
+                }
+                .header {
+                  padding: 16px 16px 8px;
+                  font-size: 1.5rem;
+                  font-weight: 400;
+                  line-height: 1.3;
+                }
+                .header:empty { display: none; }
+              </style>
+              <div class="header"></div>
+              <slot></slot>
+            `;
+            this._built = true;
+          }
+          this.shadowRoot.querySelector('.header').textContent = header;
+        }
+      }
+      customElements.define('ha-card', HaCard);
+
+      // ---- Stub Home Assistant connection -------------------------------
+
+      let failWrites = false;
+
+      const states = {
+        'input_datetime.wake_up': {
+          entity_id: 'input_datetime.wake_up',
+          state: '07:30:00',
+          attributes: {
+            friendly_name: 'Wake up',
+            has_time: true,
+            has_date: false,
+            editable: true,
+          },
+          last_changed: new Date().toISOString(),
+          last_updated: new Date().toISOString(),
+        },
+        'input_datetime.coffee': {
+          entity_id: 'input_datetime.coffee',
+          state: '06:45:00',
+          attributes: {
+            friendly_name: 'Coffee (5-minute steps)',
+            has_time: true,
+            has_date: false,
+            editable: true,
+          },
+          last_changed: new Date().toISOString(),
+          last_updated: new Date().toISOString(),
+        },
+      };
+
+      const cards = [];
+
+      /** Push a fresh hass object at every card, exactly as HA does. */
+      function publish() {
+        const hass = {
+          states: { ...states },
+          language: 'en',
+          locale: { language: 'en' },
+          async callService(domain, service, data) {
+            log(`${domain}.${service} ${JSON.stringify(data)}`);
+            if (failWrites) {
+              throw new Error('stubbed failure');
+            }
+            const entity = states[data.entity_id];
+            if (entity) {
+              // HA echoes the new state back over the websocket.
+              states[data.entity_id] = {
+                ...entity,
+                state: data.time,
+                last_updated: new Date().toISOString(),
+              };
+              setTimeout(publish, 40);
+            }
+          },
+        };
+        for (const card of cards) card.hass = hass;
+      }
+
+      function addCard(config) {
+        const card = document.createElement('simple-time-picker-card');
+        card.setConfig(config);
+        cards.push(card);
+        document.getElementById('cards').append(card);
+        return card;
+      }
+
+      addCard({
+        type: 'custom:simple-time-picker-card',
+        entity: 'input_datetime.wake_up',
+      });
+      addCard({
+        type: 'custom:simple-time-picker-card',
+        entity: 'input_datetime.coffee',
+        name: 'Coffee — 5 minute steps',
+        minute_step: 5,
+      });
+      addCard({
+        type: 'custom:simple-time-picker-card',
+        entity: 'input_datetime.does_not_exist',
+      });
+
+      publish();
+
+      // ---- Harness controls ---------------------------------------------
+
+      document.getElementById('toggle-dark').addEventListener('click', () => {
+        document.body.classList.toggle('dark');
+      });
+
+      document
+        .getElementById('external-change')
+        .addEventListener('click', () => {
+          states['input_datetime.wake_up'] = {
+            ...states['input_datetime.wake_up'],
+            state: '06:15:00',
+            last_updated: new Date().toISOString(),
+          };
+          log('external change -> input_datetime.wake_up = 06:15:00');
+          publish();
+        });
+
+      document.getElementById('go-unavailable').addEventListener('click', () => {
+        const current = states['input_datetime.wake_up'];
+        const next =
+          current.state === 'unavailable' ? '07:30:00' : 'unavailable';
+        states['input_datetime.wake_up'] = { ...current, state: next };
+        log(`input_datetime.wake_up -> ${next}`);
+        publish();
+      });
+
+      document.getElementById('fail-writes').addEventListener('click', (e) => {
+        failWrites = !failWrites;
+        e.target.textContent = failWrites
+          ? 'Write failures: ON'
+          : 'Toggle write failures';
+        log(`write failures ${failWrites ? 'enabled' : 'disabled'}`);
+      });
+
+      document.getElementById('clear-log').addEventListener('click', () => {
+        logEl.textContent = '';
+      });
+
+      // Surface the customCards registration, which HA's picker relies on.
+      log(`window.customCards: ${JSON.stringify(window.customCards)}`);
+    </script>
+  </body>
+</html>
