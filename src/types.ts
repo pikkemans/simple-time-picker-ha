@@ -43,6 +43,11 @@ export interface SimpleTimePickerCardConfig extends LovelaceCardConfig {
   minute_step?: number;
 }
 
+export interface LovelaceCardEditor extends HTMLElement {
+  setConfig(config: LovelaceCardConfig): void;
+  hass?: HomeAssistant;
+}
+
 /** Entry in the `window.customCards` registry that feeds HA's card picker. */
 export interface CustomCardEntry {
   type: string;
