@@ -2,6 +2,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 
 import './time-dial.ts';
+import './simple-time-picker-card-editor.ts';
 import type { DialEventDetail, DialMode } from './time-dial.ts';
 import { formatHHMMSS, formatUnit, parseTime, snapMinute } from './time.ts';
 import type {
@@ -45,6 +46,10 @@ export class SimpleTimePickerCard extends LitElement {
 
   /** Safety timer to release the pending lock if the server's update fails to arrive. */
   private pendingTimer: number | undefined;
+
+  static getConfigElement() {
+    return document.createElement('simple-time-picker-card-editor');
+  }
 
   static getStubConfig(hass?: HomeAssistant): SimpleTimePickerCardConfig {
     const candidates = hass
