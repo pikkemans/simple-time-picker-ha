@@ -394,6 +394,11 @@ export class SimpleTimePickerCard extends LitElement {
     this.pendingTimer = window.setTimeout(() => {
       this.pendingTimer = undefined;
       this.pending = undefined;
+      // Clearing `lastSeenState` too is what actually makes the resync happen:
+      // the entity may still hold its pre-write value, and syncFromEntity()
+      // bails on `state === lastSeenState`, leaving the stale optimistic value
+      // on screen. Forgetting it forces the helper's value to be re-adopted.
+      this.lastSeenState = undefined;
       this.syncFromEntity();
     }, 3000);
 
