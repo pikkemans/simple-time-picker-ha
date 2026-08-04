@@ -1,16 +1,22 @@
 # Simple Time Picker Card
 
-A Material Design 3 clock dial for Home Assistant. Drag around the dial to set a
-time helper — no number spinners.
+A Material Design 3 time picker for Home Assistant. The card itself stays
+compact — just the name and the time — and tapping the time opens the clock dial
+in a pop-up.
 
+- **Compact by default** — a ~140px card showing only the helper's value, so it
+  sits happily next to other cards.
+- **Dial in a pop-up** — tap the hours or the minutes and the Material 3 clock
+  dial opens focused on the half you tapped.
+- **Cancel / OK** — nothing is written until you confirm, so a mis-drag costs
+  nothing. <kbd>Esc</kbd> and a click outside both cancel.
 - **24-hour dial with two rings** — `1`–`12` on the outside, `13`–`23` and `00`
   on the inside, so there is no AM/PM to think about.
-- **One service call per gesture** — the helper is written once when you let go,
-  not on every pixel of the drag.
 - **Themed, not hardcoded** — colours come from your Home Assistant theme, so
   light, dark, and custom themes all work.
-- **Keyboard and screen-reader accessible** — the dial is a real slider.
-- ~35 KB, no runtime dependencies beyond the bundled Lit.
+- **Keyboard and screen-reader accessible** — the dial is a real slider, and the
+  pop-up is a native `<dialog>` with proper focus handling.
+- ~39 KB, no runtime dependencies beyond the bundled Lit.
 
 ## Requirements
 
@@ -65,18 +71,26 @@ minute_step: 5
 
 ## How it works
 
-Tap the **hours** or **minutes** half of the big readout to choose which one the
-dial edits, then drag. Releasing the dial calls
-`input_datetime.set_datetime` with the new `time`. Seconds are always written as
-`00`.
+The card shows the helper's value. Tap the **hours** or the **minutes** and a
+pop-up opens with the clock dial, already editing the half you tapped.
 
-The card shows the helper's live value, so a change made from an automation or
-another dashboard appears immediately — except while you are mid-drag, where
-your own input wins until it is saved.
+Inside the pop-up, drag around the dial or tap a number. Picking an hour moves
+you on to the minutes automatically, as the Material 3 picker does. The readout
+at the top shows what you are about to save, and you can tap either half to go
+back to it.
+
+Nothing is written until you press **OK**, which calls
+`input_datetime.set_datetime` with the new `time` — seconds are always `00`.
+**Cancel**, <kbd>Esc</kbd>, and clicking outside the pop-up all discard the edit
+and leave the helper alone.
+
+The card tracks the helper's live value, so a change made by an automation or
+another dashboard appears straight away. If a helper goes unavailable the card
+keeps showing its last known time and the numbers stop being tappable.
 
 ### Keyboard
 
-Focus the dial with <kbd>Tab</kbd>, then:
+The dial takes focus as soon as the pop-up opens:
 
 | Key                                            | Action                                |
 | ---------------------------------------------- | ------------------------------------- |
@@ -85,8 +99,9 @@ Focus the dial with <kbd>Tab</kbd>, then:
 | <kbd>Page Up</kbd> <kbd>Page Down</kbd>        | Jump 6 hours / 15 minutes             |
 | <kbd>Home</kbd> <kbd>End</kbd>                 | First / last value                    |
 | <kbd>Enter</kbd> <kbd>Space</kbd>              | Switch between hours and minutes      |
+| <kbd>Esc</kbd>                                 | Close without saving                  |
 
-Held keys are coalesced into a single service call.
+<kbd>Tab</kbd> reaches Cancel and OK.
 
 ## Development
 
@@ -113,7 +128,12 @@ npx serve .   # then open http://localhost:3000/dev/demo.html
 | -------------------------------- | ------------------------------------------------------------------- |
 | `src/time.ts`                    | Pure time parsing and dial trigonometry. No DOM — fully unit tested. |
 | `src/time-dial.ts`               | `<stp-time-dial>`, the SVG dial. Presentational; knows nothing of HA. |
-| `src/simple-time-picker-card.ts` | The card: reads the entity, calls the service, renders the readout.  |
+| `src/simple-time-picker-card.ts` | The card: compact readout, the pop-up, and the service call.         |
+
+The pop-up is a native `<dialog>` opened with `showModal()`, which renders it in
+the browser's top layer. That is deliberate: an overlay positioned inside the
+card's own shadow DOM gets clipped by `ha-card`'s `overflow: hidden` and by the
+dashboard's stacking contexts.
 
 ## License
 
