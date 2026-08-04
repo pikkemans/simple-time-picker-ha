@@ -43,6 +43,9 @@ export class SimpleTimePickerCard extends LitElement {
   /** Last entity state adopted locally, to detect external changes cheaply. */
   private lastSeenState: string | undefined;
 
+  /** Safety timer to release the pending lock if the server's update fails to arrive. */
+  private pendingTimer: number | undefined;
+
   static getStubConfig(hass?: HomeAssistant): SimpleTimePickerCardConfig {
     const candidates = hass
       ? Object.keys(hass.states).filter((id) => id.startsWith(`${DOMAIN}.`))
@@ -118,6 +121,10 @@ export class SimpleTimePickerCard extends LitElement {
       if (state === this.pending) {
         this.pending = undefined;
         this.lastSeenState = state;
+        if (this.pendingTimer !== undefined) {
+          window.clearTimeout(this.pendingTimer);
+          this.pendingTimer = undefined;
+        }
       }
       // Otherwise this is still the pre-write value; ignore it.
       return;
@@ -136,6 +143,14 @@ export class SimpleTimePickerCard extends LitElement {
 
   private get minuteStep(): number {
     return this.config?.minute_step ?? 1;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this.pendingTimer !== undefined) {
+      window.clearTimeout(this.pendingTimer);
+      this.pendingTimer = undefined;
+    }
   }
 
   private get unavailable(): boolean {
@@ -351,6 +366,11 @@ export class SimpleTimePickerCard extends LitElement {
     const entity = this.entity;
     if (!this.hass || !this.config || !entity) return;
 
+    if (this.pendingTimer !== undefined) {
+      window.clearTimeout(this.pendingTimer);
+      this.pendingTimer = undefined;
+    }
+
     const time = formatHHMMSS(hour, minute);
     if (time === entity.state) {
       this.pending = undefined;
@@ -364,6 +384,14 @@ export class SimpleTimePickerCard extends LitElement {
     this.pending = time;
     this.error = undefined;
 
+    // Safety fallback: if Home Assistant doesn't respond or agrees with a different
+    // state within 3 seconds, release the lock and force synchronization.
+    this.pendingTimer = window.setTimeout(() => {
+      this.pendingTimer = undefined;
+      this.pending = undefined;
+      this.syncFromEntity();
+    }, 3000);
+
     try {
       await this.hass.callService(DOMAIN, 'set_datetime', {
         entity_id: this.config.entity,
@@ -371,6 +399,10 @@ export class SimpleTimePickerCard extends LitElement {
       });
     } catch (err) {
       // The write failed, so the entity is still the source of truth.
+      if (this.pendingTimer !== undefined) {
+        window.clearTimeout(this.pendingTimer);
+        this.pendingTimer = undefined;
+      }
       this.pending = undefined;
       this.lastSeenState = undefined;
       this.error = `Could not set the time: ${
