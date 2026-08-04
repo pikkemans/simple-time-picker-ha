@@ -1,5 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
 
 import './time-dial.ts';
 import type { DialEventDetail, DialMode } from './time-dial.ts';
@@ -10,44 +10,38 @@ import type {
   SimpleTimePickerCardConfig,
 } from './types.ts';
 
-const CARD_VERSION = '1.0.0';
+const CARD_VERSION = '1.1.0';
 const DOMAIN = 'input_datetime';
-
-/**
- * Held arrow keys repeat, so keyboard commits are coalesced. Pointer releases
- * are already one-per-gesture and are written through immediately.
- */
-const KEYBOARD_COMMIT_DEBOUNCE_MS = 400;
 
 @customElement('simple-time-picker-card')
 export class SimpleTimePickerCard extends LitElement {
   @property({ attribute: false }) accessor hass: HomeAssistant | undefined;
 
   @state() private accessor config: SimpleTimePickerCardConfig | undefined;
+
+  /** The helper's value, as shown on the collapsed card. */
   @state() private accessor hour = 0;
   @state() private accessor minute = 0;
+
+  /** The value being edited in the dialog. Discarded unless the user hits OK. */
+  @state() private accessor draftHour = 0;
+  @state() private accessor draftMinute = 0;
+
+  @state() private accessor dialogOpen = false;
   @state() private accessor mode: DialMode = 'hour';
   @state() private accessor error: string | undefined;
 
+  @query('dialog') private accessor dialogEl!: HTMLDialogElement | null;
+
   /**
-   * The `HH:MM:SS` this card last sent. While it differs from the entity state
-   * we are waiting for HA to catch up, and must not clobber the local value
-   * with the stale one.
+   * The `HH:MM:SS` this card last sent. Until the entity agrees, incoming
+   * states are still the pre-write value and must not overwrite the optimistic
+   * local one.
    */
   private pending: string | undefined;
 
-  /** Last entity state adopted into local state, to detect external changes. */
+  /** Last entity state adopted locally, to detect external changes cheaply. */
   private lastSeenState: string | undefined;
-
-  /**
-   * The user has edited the value locally and it has not been confirmed by the
-   * entity yet. Set on the first change, cleared once our write lands (or
-   * fails). While dirty, incoming entity states are never adopted — otherwise
-   * an unrelated state push mid-drag would yank the dial out from under them.
-   */
-  private dirty = false;
-
-  private commitTimer: number | undefined;
 
   static getStubConfig(hass?: HomeAssistant): SimpleTimePickerCardConfig {
     const candidates = hass
@@ -83,24 +77,19 @@ export class SimpleTimePickerCard extends LitElement {
     this.config = { ...config, minute_step: Math.floor(step) };
     // A fresh config means a fresh entity; drop state tied to the old one.
     this.pending = undefined;
-    this.dirty = false;
     this.lastSeenState = undefined;
     this.error = undefined;
+    this.dialogOpen = false;
     this.mode = 'hour';
   }
 
-  /** Masonry view: roughly 50px units of height. */
+  /** Collapsed card is a header plus one line of numerals. */
   getCardSize(): number {
-    return 7;
+    return 2;
   }
 
-  /**
-   * Sections view sizing. Height is left to `auto` because the dial is square
-   * and its height therefore follows the column width. `min_columns` keeps the
-   * grid from shrinking the dial to an untappable size.
-   */
   getGridOptions(): { columns: number; rows: 'auto'; min_columns: number } {
-    return { columns: 6, rows: 'auto', min_columns: 4 };
+    return { columns: 6, rows: 'auto', min_columns: 3 };
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
@@ -110,9 +99,8 @@ export class SimpleTimePickerCard extends LitElement {
   }
 
   /**
-   * Adopt the entity's value into local state — but never while a drag is in
-   * flight, and never a value we already know is stale because our own write
-   * has not landed yet.
+   * Adopt the entity's value. Safe to do at any time now that edits live in a
+   * separate draft — the collapsed card always mirrors the helper.
    */
   private syncFromEntity(): void {
     const entity = this.entity;
@@ -122,22 +110,18 @@ export class SimpleTimePickerCard extends LitElement {
     if (state === this.lastSeenState) return;
 
     // A helper that has gone unavailable carries no time. Keep showing the last
-    // known one (the dial renders disabled) rather than snapping to 00:00.
+    // known one rather than snapping to 00:00.
     if (state === 'unavailable' || state === 'unknown') return;
 
     if (this.pending !== undefined) {
       // Our write landed: the entity now agrees with us. Resume tracking.
       if (state === this.pending) {
         this.pending = undefined;
-        this.dirty = false;
         this.lastSeenState = state;
       }
       // Otherwise this is still the pre-write value; ignore it.
       return;
     }
-
-    // Edited locally but not written yet — the local value wins.
-    if (this.dirty) return;
 
     const { hour, minute } = parseTime(state);
     this.hour = hour;
@@ -154,11 +138,33 @@ export class SimpleTimePickerCard extends LitElement {
     return this.config?.minute_step ?? 1;
   }
 
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    if (this.commitTimer !== undefined) {
-      clearTimeout(this.commitTimer);
-      this.commitTimer = undefined;
+  private get unavailable(): boolean {
+    const entity = this.entity;
+    return (
+      entity === undefined ||
+      entity.state === 'unavailable' ||
+      entity.state === 'unknown'
+    );
+  }
+
+  /**
+   * Drive the native dialog from state. `showModal()` puts it in the browser's
+   * top layer, so it cannot be clipped by the dashboard's stacking contexts the
+   * way an absolutely positioned overlay inside the card would be.
+   */
+  override updated(changed: Map<string, unknown>): void {
+    if (!changed.has('dialogOpen')) return;
+    const dialog = this.dialogEl;
+    if (!dialog) return;
+
+    if (this.dialogOpen && !dialog.open) {
+      dialog.showModal();
+      // Land focus on the dial so it is immediately keyboard-drivable, once the
+      // dial has rendered the SVG that takes focus.
+      const dial = this.renderRoot.querySelector('stp-time-dial');
+      if (dial) void dial.updateComplete.then(() => dial.focusDial());
+    } else if (!this.dialogOpen && dialog.open) {
+      dialog.close();
     }
   }
 
@@ -167,9 +173,6 @@ export class SimpleTimePickerCard extends LitElement {
 
     const entity = this.entity;
     const missing = this.hass !== undefined && entity === undefined;
-    const unavailable =
-      entity !== undefined &&
-      (entity.state === 'unavailable' || entity.state === 'unknown');
     const name =
       this.config.name ?? entity?.attributes.friendly_name ?? this.config.entity;
 
@@ -187,18 +190,14 @@ export class SimpleTimePickerCard extends LitElement {
     return html`
       <ha-card .header=${name}>
         <div class="content">
-          ${this.renderDisplay(unavailable)}
-          <stp-time-dial
-            .hour=${this.hour}
-            .minute=${this.minute}
-            .mode=${this.mode}
-            .minuteStep=${this.minuteStep}
-            .disabled=${unavailable}
-            @dial-change=${this.onDialChange}
-            @dial-commit=${this.onDialCommit}
-            @dial-advance=${this.onDialAdvance}
-          ></stp-time-dial>
-          ${unavailable
+          ${this.renderReadout({
+            hour: this.hour,
+            minute: this.minute,
+            disabled: this.unavailable,
+            onSelect: (unit) => this.openDialog(unit),
+            active: undefined,
+          })}
+          ${this.unavailable
             ? html`<div class="notice">This helper is currently unavailable.</div>`
             : nothing}
           ${this.error
@@ -206,81 +205,165 @@ export class SimpleTimePickerCard extends LitElement {
             : nothing}
         </div>
       </ha-card>
+      ${this.renderDialog(name)}
     `;
   }
 
-  /** The big HH:MM readout; each half is a button that switches dial mode. */
-  private renderDisplay(disabled: boolean) {
+  /**
+   * The `HH:MM` numerals. Used both on the collapsed card (where a tap opens
+   * the dialog) and inside it (where a tap switches which unit the dial edits).
+   */
+  private renderReadout(options: {
+    hour: number;
+    minute: number;
+    disabled: boolean;
+    active: DialMode | undefined;
+    onSelect: (unit: DialMode) => void;
+  }) {
     const segment = (unit: DialMode, value: number) => html`
       <button
-        class="segment ${this.mode === unit ? 'active' : ''}"
+        class="segment ${options.active === unit ? 'active' : ''}"
         type="button"
-        ?disabled=${disabled}
-        aria-pressed=${this.mode === unit ? 'true' : 'false'}
-        aria-label=${unit === 'hour' ? 'Select hour' : 'Select minute'}
-        @click=${() => {
-          this.mode = unit;
-        }}
+        ?disabled=${options.disabled}
+        aria-label=${unit === 'hour' ? 'Hours' : 'Minutes'}
+        aria-pressed=${options.active
+          ? options.active === unit
+            ? 'true'
+            : 'false'
+          : nothing}
+        title=${options.active ? nothing : 'Change time'}
+        @click=${() => options.onSelect(unit)}
       >
         ${formatUnit(value)}
       </button>
     `;
 
     return html`
-      <div class="display" role="group" aria-label="Selected time">
-        ${segment('hour', this.hour)}
+      <div class="display" role="group" aria-label="Time">
+        ${segment('hour', options.hour)}
         <span class="colon">:</span>
-        ${segment('minute', this.minute)}
+        ${segment('minute', options.minute)}
       </div>
     `;
   }
 
+  private renderDialog(name: string) {
+    return html`
+      <dialog
+        aria-label=${`Set ${name}`}
+        @close=${this.onDialogClose}
+        @cancel=${this.onDialogCancel}
+        @click=${this.onDialogBackdropClick}
+      >
+        <div class="sheet" @click=${(e: Event) => e.stopPropagation()}>
+          <h2 class="dialog-title">Select time</h2>
+          ${this.renderReadout({
+            hour: this.draftHour,
+            minute: this.draftMinute,
+            disabled: false,
+            active: this.mode,
+            onSelect: (unit) => {
+              this.mode = unit;
+            },
+          })}
+          <stp-time-dial
+            .hour=${this.draftHour}
+            .minute=${this.draftMinute}
+            .mode=${this.mode}
+            .minuteStep=${this.minuteStep}
+            @dial-change=${this.onDialChange}
+            @dial-commit=${this.onDialCommit}
+            @dial-advance=${this.onDialAdvance}
+          ></stp-time-dial>
+          <div class="actions">
+            <button class="text-button" type="button" @click=${this.cancel}>
+              Cancel
+            </button>
+            <button class="text-button" type="button" @click=${this.confirm}>
+              OK
+            </button>
+          </div>
+        </div>
+      </dialog>
+    `;
+  }
+
+  private openDialog(unit: DialMode): void {
+    if (this.unavailable) return;
+    // Start from the helper's current value every time the dialog opens.
+    this.draftHour = this.hour;
+    this.draftMinute = this.minute;
+    this.mode = unit;
+    this.error = undefined;
+    this.dialogOpen = true;
+  }
+
+  private cancel(): void {
+    this.dialogOpen = false;
+  }
+
+  private confirm(): void {
+    this.dialogOpen = false;
+    void this.writeTime(this.draftHour, this.draftMinute);
+  }
+
+  /** Esc closes without saving, matching Cancel. */
+  private onDialogCancel(event: Event): void {
+    event.preventDefault();
+    this.dialogOpen = false;
+  }
+
+  /** Keep state in step when the dialog closes by any route. */
+  private onDialogClose(): void {
+    this.dialogOpen = false;
+  }
+
+  /**
+   * A click that reaches the dialog element itself landed on the backdrop —
+   * clicks on the sheet stop propagating. Treat it as Cancel.
+   */
+  private onDialogBackdropClick(event: Event): void {
+    if (event.target === this.dialogEl) this.dialogOpen = false;
+  }
+
   private onDialChange(event: CustomEvent<DialEventDetail>) {
-    this.dirty = true;
-    this.hour = event.detail.hour;
-    this.minute = event.detail.minute;
+    this.draftHour = event.detail.hour;
+    this.draftMinute = event.detail.minute;
   }
 
   private onDialAdvance() {
     this.mode = this.mode === 'hour' ? 'minute' : 'hour';
   }
 
+  /**
+   * Nothing is written until OK. A finished pointer gesture on the hour ring
+   * advances to minutes, which is how the Material 3 picker behaves.
+   */
   private onDialCommit(event: CustomEvent<DialEventDetail>) {
-    this.hour = event.detail.hour;
-    this.minute = event.detail.minute;
-
-    if (this.commitTimer !== undefined) {
-      clearTimeout(this.commitTimer);
-      this.commitTimer = undefined;
+    this.draftHour = event.detail.hour;
+    this.draftMinute = event.detail.minute;
+    if (event.detail.source === 'pointer' && this.mode === 'hour') {
+      this.mode = 'minute';
     }
-
-    if (event.detail.source === 'keyboard') {
-      this.commitTimer = window.setTimeout(() => {
-        this.commitTimer = undefined;
-        void this.writeTime();
-      }, KEYBOARD_COMMIT_DEBOUNCE_MS);
-      return;
-    }
-
-    // A pointer gesture has ended — write straight through, no added latency.
-    void this.writeTime();
   }
 
-  private async writeTime(): Promise<void> {
+  private async writeTime(hour: number, minute: number): Promise<void> {
     const entity = this.entity;
     if (!this.hass || !this.config || !entity) return;
 
-    const time = formatHHMMSS(this.hour, this.minute);
+    const time = formatHHMMSS(hour, minute);
     if (time === entity.state) {
-      // Nothing to write — the user landed back on the current value.
       this.pending = undefined;
-      this.dirty = false;
       this.lastSeenState = entity.state;
       return;
     }
 
+    // Show the new value straight away; reconciled once HA echoes it back.
+    this.hour = hour;
+    this.minute = minute;
     this.pending = time;
     this.error = undefined;
+
     try {
       await this.hass.callService(DOMAIN, 'set_datetime', {
         entity_id: this.config.entity,
@@ -289,7 +372,6 @@ export class SimpleTimePickerCard extends LitElement {
     } catch (err) {
       // The write failed, so the entity is still the source of truth.
       this.pending = undefined;
-      this.dirty = false;
       this.lastSeenState = undefined;
       this.error = `Could not set the time: ${
         err instanceof Error ? err.message : String(err)
@@ -304,9 +386,7 @@ export class SimpleTimePickerCard extends LitElement {
     }
 
     .content {
-      padding: 0 16px 20px;
-      /* The numerals size against the card, not the viewport, so the card
-         stays legible in a narrow sections-grid cell as well as a wide one. */
+      padding: 0 16px 16px;
       container-type: inline-size;
     }
 
@@ -315,11 +395,9 @@ export class SimpleTimePickerCard extends LitElement {
       align-items: baseline;
       justify-content: center;
       gap: 2px;
-      margin: 4px 0 16px;
     }
 
     .segment {
-      /* MD3 time-input field: tonal background, 3.5rem numerals. */
       appearance: none;
       border: 2px solid transparent;
       border-radius: 8px;
@@ -375,7 +453,7 @@ export class SimpleTimePickerCard extends LitElement {
     }
 
     .notice {
-      margin-top: 16px;
+      margin-top: 12px;
       color: var(--secondary-text-color, #727272);
       font-size: 0.875rem;
       text-align: center;
@@ -391,8 +469,85 @@ export class SimpleTimePickerCard extends LitElement {
       word-break: break-all;
     }
 
+    /* ---- Pop-up ------------------------------------------------------- */
+
+    dialog {
+      border: none;
+      padding: 0;
+      background: transparent;
+      max-width: none;
+      max-height: none;
+      color: var(--primary-text-color, #212121);
+    }
+
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.55);
+    }
+
+    .sheet {
+      /* MD3 dialog surface. */
+      box-sizing: border-box;
+      width: min(92vw, 328px);
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px 20px 12px;
+      border-radius: 28px;
+      background: var(--card-background-color, var(--ha-card-background, #fff));
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      container-type: inline-size;
+    }
+
+    .dialog-title {
+      margin: 0 0 12px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--secondary-text-color, #727272);
+    }
+
+    .sheet .display {
+      margin-bottom: 16px;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .text-button {
+      appearance: none;
+      border: none;
+      background: none;
+      border-radius: 20px;
+      padding: 10px 16px;
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--primary-color, #03a9f4);
+      cursor: pointer;
+      transition: background-color 120ms ease-out;
+    }
+
+    .text-button:hover {
+      background: color-mix(
+        in srgb,
+        var(--primary-color, #03a9f4) 12%,
+        transparent
+      );
+    }
+
+    .text-button:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 1px;
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      .segment {
+      .segment,
+      .text-button {
         transition: none;
       }
     }

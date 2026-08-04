@@ -166,6 +166,14 @@ export class StpTimeDial extends LitElement {
     }
   `;
 
+  /**
+   * Move focus to the dial itself. Exposed so a parent can hand over keyboard
+   * focus without reaching into this element's shadow root.
+   */
+  focusDial(): void {
+    this.renderRoot.querySelector<SVGSVGElement>('svg')?.focus();
+  }
+
   override render() {
     const selected = this.mode === 'hour' ? this.hour : this.minute;
     const size = this.mode === 'hour' ? 24 : 60;
