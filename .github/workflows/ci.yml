@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# The bundle in dist/ is loaded straight into people's Home Assistant, so this
+# job's real purpose is proving it was built from the source in the commit.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to commit SHAs: a tag can be moved, a SHA cannot.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Rebuild the bundle
+        run: npm run build
+
+      - name: Verify the committed bundle matches the source
+        run: |
+          if ! git diff --exit-code --stat -- dist/; then
+            echo "::error::dist/ does not match a fresh build of src/."
+            echo "Someone either edited dist/ by hand or forgot to run 'npm run build'."
+            echo "Run 'npm run build' and commit the result."
+            exit 1
+          fi
+          echo "dist/ is reproducible from src/."
