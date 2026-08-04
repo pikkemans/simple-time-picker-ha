@@ -10,7 +10,7 @@ in a pop-up.
 
 ![Tapping the time on the card opens a Material Design clock dial, picking 14:10 and confirming with OK](https://raw.githubusercontent.com/pikkemans/simple-time-picker-ha/main/docs/demo.gif)
 
-- **Compact by default** — a ~140px card showing only the helper's value, so it
+- **Compact by default** — a ~150px card showing only the helper's value, so it
   sits happily next to other cards.
 - **Dial in a pop-up** — tap the hours or the minutes and the Material 3 clock
   dial opens focused on the half you tapped.
@@ -23,7 +23,7 @@ in a pop-up.
 - **Configurable from the UI** — ships a visual editor, so YAML is optional.
 - **Keyboard and screen-reader accessible** — the dial is a real slider, and the
   pop-up is a native `<dialog>` with proper focus handling.
-- ~42 KB, no runtime dependencies beyond the bundled Lit.
+- ~43 KB, no runtime dependencies beyond the bundled Lit.
 
 ## Requirements
 
@@ -67,6 +67,7 @@ With every option set:
 type: custom:simple-time-picker-card
 entity: input_datetime.wake_up
 name: Wake up
+name_align: center
 minute_step: 5
 ```
 
@@ -76,7 +77,8 @@ minute_step: 5
 | ------------- | ------ | -------------------- | --------------------------------------------------------------------------- |
 | `type`        | string | **required**         | `custom:simple-time-picker-card`                                            |
 | `entity`      | string | **required**         | An `input_datetime` time helper. The card refuses other domains.            |
-| `name`        | string | entity friendly name | Card header.                                                                |
+| `name`        | string | entity friendly name | Card header. Set to `""` to hide it.                                       |
+| `name_align`  | string | `center`             | Header alignment: `left`, `center` or `right`.                               |
 | `minute_step` | number | `1`                  | Snap minutes to this increment, `1`–`30`. Also the arrow-key step size.     |
 
 ## How it works

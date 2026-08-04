@@ -37,9 +37,12 @@ export interface LovelaceCardConfig {
   [key: string]: unknown;
 }
 
+export type NameAlign = 'left' | 'center' | 'right';
+
 export interface SimpleTimePickerCardConfig extends LovelaceCardConfig {
   entity: string;
   name?: string;
+  name_align?: NameAlign;
   minute_step?: number;
 }
 

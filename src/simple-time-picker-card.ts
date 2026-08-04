@@ -8,11 +8,15 @@ import { formatHHMMSS, formatUnit, parseTime, snapMinute } from './time.ts';
 import type {
   HassEntity,
   HomeAssistant,
+  NameAlign,
   SimpleTimePickerCardConfig,
 } from './types.ts';
 
-const CARD_VERSION = '1.1.0';
+const CARD_VERSION = '1.2.0';
 const DOMAIN = 'input_datetime';
+
+export const NAME_ALIGNMENTS: NameAlign[] = ['left', 'center', 'right'];
+const DEFAULT_NAME_ALIGN: NameAlign = 'center';
 
 @customElement('simple-time-picker-card')
 export class SimpleTimePickerCard extends LitElement {
@@ -82,7 +86,20 @@ export class SimpleTimePickerCard extends LitElement {
       );
     }
 
-    this.config = { ...config, minute_step: Math.floor(step) };
+    const align = config.name_align ?? DEFAULT_NAME_ALIGN;
+    if (!NAME_ALIGNMENTS.includes(align)) {
+      throw new Error(
+        `simple-time-picker-card: "name_align" must be one of ${NAME_ALIGNMENTS.join(
+          ', '
+        )}`
+      );
+    }
+
+    this.config = {
+      ...config,
+      minute_step: Math.floor(step),
+      name_align: align,
+    };
     // A fresh config means a fresh entity; drop state tied to the old one.
     this.pending = undefined;
     this.lastSeenState = undefined;
@@ -150,6 +167,10 @@ export class SimpleTimePickerCard extends LitElement {
     return this.config?.minute_step ?? 1;
   }
 
+  private get nameAlign(): NameAlign {
+    return this.config?.name_align ?? DEFAULT_NAME_ALIGN;
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     if (this.pendingTimer !== undefined) {
@@ -198,7 +219,8 @@ export class SimpleTimePickerCard extends LitElement {
 
     if (missing) {
       return html`
-        <ha-card .header=${name}>
+        <ha-card>
+          ${this.renderHeader(name)}
           <div class="notice">
             Entity <code>${this.config.entity}</code> not found. Create a time
             helper in Settings → Devices &amp; services → Helpers.
@@ -208,7 +230,8 @@ export class SimpleTimePickerCard extends LitElement {
     }
 
     return html`
-      <ha-card .header=${name}>
+      <ha-card>
+        ${this.renderHeader(name)}
         <div class="content">
           ${this.renderReadout({
             hour: this.hour,
@@ -226,6 +249,23 @@ export class SimpleTimePickerCard extends LitElement {
         </div>
       </ha-card>
       ${this.renderDialog(name)}
+    `;
+  }
+
+  /**
+   * The card header.
+   *
+   * Rendered here rather than via `<ha-card .header>` because that markup lives
+   * inside ha-card's own shadow DOM, where this element cannot reach it to
+   * change the alignment. The styling below mirrors ha-card's own header and
+   * reads the same theme custom properties, so themes still apply.
+   *
+   * An empty `name` hides the header entirely, matching ha-card's behaviour.
+   */
+  private renderHeader(name: string) {
+    if (!name) return nothing;
+    return html`
+      <h2 class="card-header align-${this.nameAlign}">${name}</h2>
     `;
   }
 
@@ -425,6 +465,35 @@ export class SimpleTimePickerCard extends LitElement {
   static override styles = css`
     ha-card {
       overflow: hidden;
+    }
+
+    /* Mirrors ha-card's built-in .card-header, including the theme variables it
+       reads, so a custom theme restyles this header the same way it would a
+       native one. Only the alignment is ours. */
+    .card-header {
+      display: block;
+      margin: 0;
+      padding: 12px 16px 16px;
+      color: var(--ha-card-header-color, var(--primary-text-color, #212121));
+      font-family: var(--ha-card-header-font-family, inherit);
+      font-size: var(--ha-card-header-font-size, 24px);
+      font-weight: normal;
+      letter-spacing: -0.012em;
+      line-height: 1.4;
+      /* Long friendly names should wrap rather than overflow the card. */
+      overflow-wrap: anywhere;
+    }
+
+    .card-header.align-left {
+      text-align: left;
+    }
+
+    .card-header.align-center {
+      text-align: center;
+    }
+
+    .card-header.align-right {
+      text-align: right;
     }
 
     .content {
