@@ -16,9 +16,10 @@ in a pop-up.
   on the inside, so there is no AM/PM to think about.
 - **Themed, not hardcoded** — colours come from your Home Assistant theme, so
   light, dark, and custom themes all work.
+- **Configurable from the UI** — ships a visual editor, so YAML is optional.
 - **Keyboard and screen-reader accessible** — the dial is a real slider, and the
   pop-up is a native `<dialog>` with proper focus handling.
-- ~39 KB, no runtime dependencies beyond the bundled Lit.
+- ~42 KB, no runtime dependencies beyond the bundled Lit.
 
 ## Requirements
 
@@ -46,7 +47,10 @@ helper → Date and/or time → Time**.
 ## Usage
 
 The card appears in the dashboard's **Add card** picker as *Simple Time
-Picker*. Or add it by YAML:
+Picker*, and comes with a visual editor — pick the helper, set a title and a
+minute step without touching YAML.
+
+If you prefer YAML:
 
 ```yaml
 type: custom:simple-time-picker-card
@@ -87,8 +91,14 @@ Nothing is written until you press **OK**, which calls
 and leave the helper alone.
 
 The card tracks the helper's live value, so a change made by an automation or
-another dashboard appears straight away. If a helper goes unavailable the card
-keeps showing its last known time and the numbers stop being tappable.
+another dashboard shows up on its own. The one exception is the moment just
+after you press OK: the card shows your new value immediately and waits for Home
+Assistant to confirm it, ignoring other updates for up to 3 seconds. If the
+confirmation never arrives — an automation overwrote it, say — the card falls
+back to whatever the helper actually holds.
+
+If a helper goes unavailable the card keeps showing its last known time and the
+numbers stop being tappable.
 
 ### Keyboard
 
@@ -126,11 +136,13 @@ npx serve .   # then open http://localhost:3000/dev/demo.html
 
 ### Layout
 
-| File                             | Purpose                                                             |
-| -------------------------------- | ------------------------------------------------------------------- |
-| `src/time.ts`                    | Pure time parsing and dial trigonometry. No DOM — fully unit tested. |
-| `src/time-dial.ts`               | `<stp-time-dial>`, the SVG dial. Presentational; knows nothing of HA. |
-| `src/simple-time-picker-card.ts` | The card: compact readout, the pop-up, and the service call.         |
+| File                                    | Purpose                                                             |
+| --------------------------------------- | ------------------------------------------------------------------- |
+| `src/time.ts`                           | Pure time parsing and dial trigonometry. No DOM — fully unit tested. |
+| `src/time-dial.ts`                      | `<stp-time-dial>`, the SVG dial. Presentational; knows nothing of HA. |
+| `src/simple-time-picker-card.ts`        | The card: compact readout, the pop-up, and the service call.         |
+| `src/simple-time-picker-card-editor.ts` | The visual editor, built on Home Assistant's `<ha-form>`.            |
+| `src/types.ts`                          | The slice of the HA frontend API this card uses, declared locally.   |
 
 The pop-up is a native `<dialog>` opened with `showModal()`, which renders it in
 the browser's top layer. That is deliberate: an overlay positioned inside the
