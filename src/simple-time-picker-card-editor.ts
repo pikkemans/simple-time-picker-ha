@@ -12,6 +12,19 @@ const SCHEMA = [
     selector: { text: {} },
   },
   {
+    name: 'name_align',
+    selector: {
+      select: {
+        mode: 'dropdown',
+        options: [
+          { value: 'left', label: 'Left' },
+          { value: 'center', label: 'Center' },
+          { value: 'right', label: 'Right' },
+        ],
+      },
+    },
+  },
+  {
     name: 'minute_step',
     selector: { number: { min: 1, max: 30, mode: 'box' } },
   },
@@ -36,6 +49,7 @@ export class SimpleTimePickerCardEditor extends LitElement {
     const data = {
       entity: this.config.entity,
       name: this.config.name,
+      name_align: this.config.name_align ?? 'center',
       minute_step: this.config.minute_step ?? 1,
     };
 
@@ -56,6 +70,8 @@ export class SimpleTimePickerCardEditor extends LitElement {
         return 'Time Helper Entity';
       case 'name':
         return 'Custom Title (Optional)';
+      case 'name_align':
+        return 'Title Alignment';
       case 'minute_step':
         return 'Minute Step Size (1-30)';
       default:
