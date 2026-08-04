@@ -16,6 +16,7 @@
     "forceConsistentCasingInFileNames": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
+    "importHelpers": true,
     "declaration": false,
     "sourceMap": false
   },

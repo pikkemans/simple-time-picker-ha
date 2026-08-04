@@ -258,6 +258,7 @@ export class StpTimeDial extends LitElement {
           class="label ${inner ? 'inner' : ''} ${selected ? 'selected' : ''}"
           x=${CENTRE + x}
           y=${CENTRE + y}
+          aria-hidden="true"
         >${String(hour).padStart(2, '0')}</text>
       `);
     }
@@ -275,11 +276,12 @@ export class StpTimeDial extends LitElement {
             class="label ${minute === this.minute ? 'selected' : ''}"
             x=${CENTRE + x}
             y=${CENTRE + y}
+            aria-hidden="true"
           >${String(minute).padStart(2, '0')}</text>
         `);
       } else if (minute !== this.minute) {
         marks.push(
-          svg`<circle class="tick" cx=${CENTRE + x} cy=${CENTRE + y} r="1.5" />`
+          svg`<circle class="tick" cx=${CENTRE + x} cy=${CENTRE + y} r="1.5" aria-hidden="true" />`
         );
       }
     }
