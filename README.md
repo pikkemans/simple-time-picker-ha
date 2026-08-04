@@ -4,6 +4,8 @@ A Material Design 3 time picker for Home Assistant. The card itself stays
 compact — just the name and the time — and tapping the time opens the clock dial
 in a pop-up.
 
+![Tapping the time on the card opens a Material Design clock dial, picking 14:10 and confirming with OK](https://raw.githubusercontent.com/pikkemans/simple-time-picker-ha/main/docs/demo.gif)
+
 - **Compact by default** — a ~140px card showing only the helper's value, so it
   sits happily next to other cards.
 - **Dial in a pop-up** — tap the hours or the minutes and the Material 3 clock
