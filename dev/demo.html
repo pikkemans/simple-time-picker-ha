@@ -102,10 +102,22 @@
         display: block;
         margin-bottom: 20px;
       }
+
+      .hint {
+        font-size: 0.85rem;
+        color: var(--secondary-text-color);
+        margin: 0 0 16px;
+        max-width: 60ch;
+        line-height: 1.5;
+      }
     </style>
   </head>
   <body>
     <h1>simple-time-picker-card — dev harness</h1>
+    <p class="hint">
+      Tap the hours or the minutes on a card to open the dial pop-up. Nothing is
+      written until you press OK — Cancel, Esc and a click outside all discard.
+    </p>
 
     <div>
       <button class="control" id="toggle-dark">Toggle dark mode</button>
