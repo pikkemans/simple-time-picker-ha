@@ -1,5 +1,9 @@
 # Simple Time Picker Card
 
+[![CI](https://github.com/pikkemans/simple-time-picker-ha/actions/workflows/ci.yml/badge.svg)](https://github.com/pikkemans/simple-time-picker-ha/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![hacs](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz)
+
 A Material Design 3 time picker for Home Assistant. The card itself stays
 compact — just the name and the time — and tapping the time opens the clock dial
 in a pop-up.
